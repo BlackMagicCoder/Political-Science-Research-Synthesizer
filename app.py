@@ -1,52 +1,37 @@
 from dotenv import load_dotenv
 
-from services.llm_service import create_llm
-from services.prompt_service import build_research_prompt
+from services.llm_service import create_llm, build_research_chain
+from services.prompt_service import format_sources
 from services.search_service import search_web
 from services.logger import log
-from services.output_service import (
-    print_sources,
-    print_result,
-)
+from services.output_service import print_sources, print_result
 
 
 def run_research(question):
-
     log("Start web search")
-
     search_results = search_web(question)
-
     print_sources(search_results)
-
     log("Search completed")
 
-    llm = create_llm()
+    if not search_results:
+        return "No search results found. Please try a different question."
 
-    prompt = build_research_prompt(
-        question=question,
-        search_results=search_results
-    )
+    llm = create_llm()
+    chain = build_research_chain(llm)
 
     log("Generate answer")
-
-    response = llm.invoke(prompt)
-
+    result = chain.invoke({
+        "question": question,
+        "sources": format_sources(search_results),
+    })
     log("Finished")
-
-    if isinstance(response.content, list):
-        return response.content[0]["text"]
-
-    return response.content
+    return result
 
 
 def main():
-
     load_dotenv()
-
     question = input("Research question: ")
-
     result = run_research(question)
-
     print_result(result)
 
 

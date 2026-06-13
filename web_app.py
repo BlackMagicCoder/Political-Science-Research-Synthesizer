@@ -1,17 +1,18 @@
 import streamlit as st
 from dotenv import load_dotenv
 
-from services.llm_service import create_llm
-from services.prompt_service import build_research_prompt
+from services.llm_service import create_llm, build_research_chain
+from services.prompt_service import format_sources
 from services.search_service import search_web
 from services.agent_service import run_agent_research
+from services.analysis_service import analyze_perspective_balance, suggest_followup_questions
 
 
 load_dotenv()
 
 st.set_page_config(
-    page_title="Research Assistant",
-    page_icon="🔎",
+    page_title="PolSci Research Synthesizer",
+    page_icon="🏛",
     layout="wide"
 )
 
@@ -89,25 +90,24 @@ button[kind="primary"]:hover {
 </style>
 """, unsafe_allow_html=True)
 
-if "result" not in st.session_state:
-    st.session_state.result = None
-
-if "question" not in st.session_state:
-    st.session_state.question = ""
-
-if "sources" not in st.session_state:
-    st.session_state.sources = []
-
-if "mode" not in st.session_state:
-    st.session_state.mode = "⚡ Fast Research"
+for key, default in [
+    ("result", None),
+    ("question", ""),
+    ("sources", []),
+    ("mode", "⚡ Fast Research"),
+    ("balance", ""),
+    ("followup_questions", []),
+]:
+    if key not in st.session_state:
+        st.session_state[key] = default
 
 st.markdown("""
 <div class="hero">
 
-# 🔎 Research Assistant
+# 🏛 Political Science Research Synthesizer
 
 <div class="subtitle">
-Ask anything. Search. Analyze. Summarize.
+Synthesize political topics from multiple perspectives — powered by AI agent research.
 </div>
 
 </div>
@@ -122,7 +122,7 @@ mode = st.radio(
 question = st.text_area(
     "",
     value=st.session_state.question,
-    placeholder="Ask a research question...",
+    placeholder="Ask a political research question...",
     height=110
 )
 
@@ -131,18 +131,18 @@ st.markdown("#### Try examples")
 c1, c2, c3 = st.columns(3)
 
 with c1:
-    if st.button("SaaS ERP advantages", use_container_width=True):
-        st.session_state.question = "What are the main advantages of SaaS ERP systems?"
+    if st.button("EU migration policy", use_container_width=True):
+        st.session_state.question = "What are the positions of EU parties on migration policy?"
         st.rerun()
 
 with c2:
-    if st.button("Latest AI trends", use_container_width=True):
-        st.session_state.question = "What are the latest AI trends in business applications?"
+    if st.button("NATO expansion debate", use_container_width=True):
+        st.session_state.question = "What are the main arguments for and against NATO expansion?"
         st.rerun()
 
 with c3:
-    if st.button("Cloud architecture", use_container_width=True):
-        st.session_state.question = "What are the main principles of modern cloud architecture?"
+    if st.button("Climate policy politics", use_container_width=True):
+        st.session_state.question = "How do different political parties approach climate change legislation?"
         st.rerun()
 
 left_space, button_col, right_space = st.columns([1.2, 1, 1.2])
@@ -156,56 +156,67 @@ with button_col:
 
 if start:
     if not question.strip():
-        st.warning("Please enter a question.")
+        st.warning("Please enter a research question.")
     else:
         st.session_state.question = question
         st.session_state.mode = mode
         st.session_state.result = None
         st.session_state.sources = []
+        st.session_state.balance = ""
+        st.session_state.followup_questions = []
+
+        llm = create_llm()
 
         if mode == "⚡ Fast Research":
-            with st.status("Running fast research...", expanded=True) as status:
-                st.write("Searching sources...")
+            try:
+                with st.status("Running fast research...", expanded=True) as status:
+                    st.write("Searching sources...")
+                    search_results = search_web(question)
+                    st.session_state.sources = search_results
 
-                search_results = search_web(question)
-                st.session_state.sources = search_results
+                    if not search_results:
+                        st.session_state.result = "No search results found. Please try rephrasing your question."
+                        status.update(label="Search returned no results", state="error")
+                    else:
+                        st.write(f"{len(search_results)} sources found")
+                        st.write("Generating report...")
 
-                st.write(f"{len(search_results)} sources found")
-                st.write("Generating report...")
+                        chain = build_research_chain(llm)
+                        result = chain.invoke({
+                            "question": question,
+                            "sources": format_sources(search_results),
+                        })
+                        st.session_state.result = result
 
-                llm = create_llm()
-                prompt = build_research_prompt(
-                    question=question,
-                    search_results=search_results
-                )
+                        st.write("Analyzing perspective balance...")
+                        st.session_state.balance = analyze_perspective_balance(
+                            question, search_results, llm
+                        )
 
-                response = llm.invoke(prompt)
+                        st.write("Generating follow-up questions...")
+                        st.session_state.followup_questions = suggest_followup_questions(
+                            question, result, llm
+                        )
 
-                if isinstance(response.content, list):
-                    result = response.content[0]["text"]
-                else:
-                    result = response.content
+                        status.update(label="Research completed", state="complete")
+            except Exception as e:
+                st.error(f"Research failed: {e}")
 
-                st.session_state.result = result
+        elif mode == "🧠 Agent Research":
+            try:
+                with st.status("Running agent research...", expanded=True) as status:
+                    st.write("Agent planning search strategy...")
+                    result = run_agent_research(question)
+                    st.session_state.result = result
 
-                status.update(
-                    label="Fast research completed",
-                    state="complete"
-                )
+                    st.write("Generating follow-up questions...")
+                    st.session_state.followup_questions = suggest_followup_questions(
+                        question, result, llm
+                    )
 
-        if mode == "🧠 Agent Research":
-            with st.status("Running agent research...", expanded=True) as status:
-                st.write("Planning search queries...")
-                st.write("Agent mode may use more API requests.")
-
-                result = run_agent_research(question)
-
-                st.session_state.result = result
-
-                status.update(
-                    label="Agent research completed",
-                    state="complete"
-                )
+                    status.update(label="Agent research completed", state="complete")
+            except Exception as e:
+                st.error(f"Agent research failed: {e}")
 
 if st.session_state.result:
     st.divider()
@@ -215,23 +226,30 @@ if st.session_state.result:
 
         with left:
             st.markdown("## Research Report")
+
+            if st.session_state.balance:
+                st.info(f"🌐 **Perspective Balance:** {st.session_state.balance}")
+
             st.markdown(st.session_state.result)
 
             st.download_button(
                 "⬇ Download Report",
                 st.session_state.result,
-                "research_report.md",
+                "polsci_research_report.md",
                 mime="text/markdown",
                 type="primary"
             )
 
+            if st.session_state.followup_questions:
+                st.markdown("#### Continue your research")
+                for fq in st.session_state.followup_questions:
+                    if st.button(fq, use_container_width=True):
+                        st.session_state.question = fq
+                        st.rerun()
+
         with right:
             st.markdown("## Sources")
-
-            for index, source in enumerate(
-                st.session_state.sources,
-                start=1
-            ):
+            for index, source in enumerate(st.session_state.sources, start=1):
                 with st.container(border=True):
                     st.markdown(f"**{index}. {source.get('title')}**")
                     st.link_button("Open", source.get("url"))
@@ -244,7 +262,14 @@ if st.session_state.result:
         st.download_button(
             "⬇ Download Agent Report",
             st.session_state.result,
-            "agent_research_report.md",
+            "polsci_agent_report.md",
             mime="text/markdown",
             type="primary"
         )
+
+        if st.session_state.followup_questions:
+            st.markdown("#### Continue your research")
+            for fq in st.session_state.followup_questions:
+                if st.button(fq, use_container_width=True):
+                    st.session_state.question = fq
+                    st.rerun()

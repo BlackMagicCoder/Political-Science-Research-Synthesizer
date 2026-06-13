@@ -1,87 +1,59 @@
+from langchain.agents import create_agent
+from langchain_core.messages import HumanMessage
+from langchain_core.tools import tool
+
 from services.llm_service import create_llm
 from services.search_service import search_web
 
+_SYSTEM_PROMPT = """You are a professional political science research assistant.
 
-def format_search_results(results):
+Search the web multiple times with different queries to gather comprehensive information
+from diverse political perspectives (left, centre, right, governmental, NGO, academic).
+
+After gathering enough information, write a structured research report with these exact sections:
+
+# Summary
+# Political Context
+# Stakeholder Positions
+# Key Arguments
+# Policy Implications
+# Conclusion
+# Sources (list all sources used with title and URL)
+
+Always represent multiple political perspectives and avoid one-sided framing."""
+
+
+@tool
+def web_search(query: str) -> str:
+    """Search the web for current political information. Use specific, targeted queries to find diverse perspectives."""
+    results = search_web(query)
+    if not results:
+        return "No results found for this query."
     formatted = ""
-
-    for index, result in enumerate(results, start=1):
-        formatted += f"""
-Result {index}:
-Title: {result.get("title")}
-URL: {result.get("url")}
-Snippet: {result.get("snippet")}
-"""
-
+    for i, r in enumerate(results, 1):
+        formatted += f"\n[{i}] {r['title']}\nURL: {r['url']}\n{r['snippet']}\n"
     return formatted
 
 
-def run_agent_research(question):
+def run_agent_research(question: str) -> str:
     llm = create_llm()
 
-    planning_prompt = f"""
-You are a research planner.
+    agent = create_agent(llm, [web_search], system_prompt=_SYSTEM_PROMPT)
 
-Create up to 3 search queries for this research question.
-Return only the search queries, one per line.
+    task = (
+        f"Research the following political question thoroughly. "
+        f"Search multiple times with different queries to gather diverse perspectives.\n\n"
+        f"Political question: {question}"
+    )
 
-Question:
-{question}
-"""
+    result = agent.invoke({"messages": [HumanMessage(content=task)]})
 
-    planning_response = llm.invoke(planning_prompt)
+    messages = result.get("messages", [])
+    if not messages:
+        return "Agent returned no result."
 
-    if isinstance(planning_response.content, list):
-        query_text = planning_response.content[0]["text"]
-    else:
-        query_text = planning_response.content
-
-    queries = [
-        line.strip("- ").strip()
-        for line in query_text.splitlines()
-        if line.strip()
-    ][:3]
-
-    all_results = []
-
-    for query in queries:
-        results = search_web(query)
-        all_results.extend(results)
-
-    sources = format_search_results(all_results)
-
-    final_prompt = f"""
-You are a professional research agent.
-
-Use only the provided sources to answer the research question.
-Do not invent information.
-If the sources are not enough, say that clearly.
-
-Research question:
-{question}
-
-Sources:
-{sources}
-
-Return the answer in this structure:
-
-# Summary
-
-# Key Findings
-
-# Advantages
-
-# Risks / Limitations
-
-# Conclusion
-
-# Sources
-List the used sources with title and URL.
-"""
-
-    final_response = llm.invoke(final_prompt)
-
-    if isinstance(final_response.content, list):
-        return final_response.content[0]["text"]
-
-    return final_response.content
+    last = messages[-1]
+    content = getattr(last, "content", str(last))
+    if isinstance(content, list):
+        return content[0].get("text", str(content))
+    return content

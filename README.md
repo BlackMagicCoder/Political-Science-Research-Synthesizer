@@ -1,21 +1,20 @@
-# 🔎 Research Assistant
+# 🏛 Political Science Research Synthesizer
 
-AI-powered Research Assistant prototype for collecting information from web sources and generating structured research reports.
+An AI agent that synthesizes political topics from multiple perspectives — automatically searching the web, analyzing sources, and generating structured research reports.
+
+![App Screenshot](img.png)
 
 ---
 
-## Project Goal
+## Problem
 
-The goal of this project is to explore how Large Language Models (LLMs) and web search can support research activities.
+Political research requires gathering and balancing information from competing sources across different ideological and institutional perspectives. Doing this manually is time-consuming and often produces one-sided results. This tool automates the synthesis process so students, analysts, and journalists can get a structured, multi-perspective overview in seconds.
 
-The application allows users to enter a research question and automatically:
+## Target Audience
 
-- search relevant information from the web
-- collect and summarize results
-- generate a structured research report
-- provide source references
-
-This prototype focuses on usability, automation, and fast access to information.
+- Political science students writing research papers or studying for exams
+- Policy analysts needing quick background on a legislative debate
+- Political journalists looking for a structured overview of a topic before interviewing
 
 ---
 
@@ -23,115 +22,109 @@ This prototype focuses on usability, automation, and fast access to information.
 
 ### ⚡ Fast Research
 
-Direct research workflow optimized for speed.
+Optimized for speed. Single-pass web search → structured poli-sci report.
 
-Process:
-
-1. User enters research question
-2. System performs web search
-3. Results are collected
-4. LLM generates final report
-5. Sources are displayed
-
-Best for:
-- quick overview
-- fast information gathering
-
----
+1. User submits a political research question
+2. Web search via DuckDuckGo (5 sources)
+3. LCEL chain (ChatPromptTemplate → Gemini → StrOutputParser) generates the report
+4. Perspective balance indicator flags which political viewpoint is underrepresented
+5. Follow-up question buttons let users drill deeper with one click
 
 ### 🧠 Agent Research
 
-Agent-based workflow.
+Autonomous multi-step reasoning via a LangChain tool-calling agent (`create_agent`, LangChain 1.x).
 
-Process:
+1. Agent receives the question and a `web_search` tool
+2. Decides autonomously which queries to run and how many times
+3. Reads results and decides whether more searches are needed
+4. Produces a comprehensive structured report when satisfied
 
-1. Analyze research question
-2. Plan search strategy
-3. Execute multiple search steps
-4. Collect information
-5. Generate final synthesis
+| | Fast Research | Agent Research |
+|---|---|---|
+| Search queries | 1 | 3–6 (autonomous) |
+| LangChain pattern | LCEL chain | Tool-calling agent (`create_agent`) |
+| Best for | Quick overview | Deep multi-angle analysis |
+| Speed | ~10s | ~30–60s |
 
-Best for:
-- more complex topics
-- deeper analysis
+### 🌐 Perspective Balance Indicator
 
-Note:
-Agent mode may require more API requests than Fast Research.
+After every Fast Research report, the tool assesses whether the sources cover left / centre / right perspectives and flags which is underrepresented.
+
+### 🔗 Follow-up Research
+
+Both modes generate 3 specific follow-up research questions based on the report. Each is a clickable button that pre-fills the input and triggers a new search.
+
+### ⬇ Download
+
+Every report can be downloaded as a Markdown file.
 
 ---
 
-## Output Format
+## Report Structure
 
-After submitting a research question, the application generates a structured report.
+Every report follows this political science format:
 
-Current output sections:
+```markdown
+# Summary
+Neutral one-paragraph overview.
 
-### Summary
-Short overview of the topic.
+# Political Context
+Historical and institutional background.
 
-### Key Findings
-Most important insights extracted from sources.
+# Stakeholder Positions
+Who supports / opposes what and why (parties, governments, NGOs).
 
-### Advantages / Main Points
-Structured explanation of important arguments.
+# Key Arguments
+Main lines of debate across perspectives.
 
-### Risks / Limitations
-Possible limitations or missing information.
+# Policy Implications
+What the findings mean for governance or legislation.
 
-### Conclusion
-Final synthesized answer.
+# Conclusion
+Synthesis of the evidence.
 
-### Sources
-List of sources used during research.
-
-Example:
-
-```text
-Research Report
-
-Summary
-...
-
-Key Findings
-...
-
-Advantages
-...
-
-Risks / Limitations
-...
-
-Conclusion
-...
-
-Sources
-1. Source A
-2. Source B
-3. Source C
+# Sources
+Numbered list with title and URL.
 ```
 
-Additional features:
+---
 
-- Download report as Markdown
-- Display source links
-- Interactive UI
+## Architecture
+
+```
+User question
+     │
+     ├── ⚡ Fast Research
+     │        │
+     │        ├─ search_service.py  →  DuckDuckGo (1 query, 5 results)
+     │        ├─ prompt_service.py  →  ChatPromptTemplate (poli-sci format)
+     │        ├─ llm_service.py     →  LCEL chain: prompt | Gemini | StrOutputParser
+     │        ├─ analysis_service.py → Perspective balance check (LLM)
+     │        └─ analysis_service.py → Follow-up questions (LLM)
+     │
+     └── 🧠 Agent Research
+              │
+              └─ agent_service.py
+                       │
+                       └─ create_agent(llm, [web_search])  ← LangChain 1.x
+                                │
+                                ├─ LLM decides query → calls @tool web_search
+                                ├─ reads results → decides if more searches needed
+                                ├─ repeats autonomously (3–6 iterations)
+                                └─ writes final structured report
+```
 
 ---
 
 ## Tech Stack
 
-### Backend
-- Python
-
-### AI / LLM
-- LangChain
-- Google Gemini
-
-### Search
-- DuckDuckGo Search (ddgs)
-
-### Frontend
-- Streamlit
+| Layer | Technology |
+|---|---|
+| LLM | Google Gemini (`gemini-3.1-flash-lite`) via `langchain-google-genai` |
+| Agent framework | LangChain 1.x — `create_agent`, LCEL chains, `ChatPromptTemplate`, `@tool` |
+| Search | DuckDuckGo (`ddgs`) |
+| Frontend | Streamlit |
+| Language | Python 3.12 |
 
 ---
 
@@ -140,115 +133,121 @@ Additional features:
 ```text
 research-prototype/
 │
-├── app.py
-├── web_app.py
+├── web_app.py              # Streamlit web UI (main entry point)
+├── app.py                  # CLI entry point
 ├── requirements.txt
 ├── .env.sample
-├── README.md
 │
 └── services/
-    ├── __init__.py
-    ├── llm_service.py
-    ├── search_service.py
-    ├── prompt_service.py
-    ├── output_service.py
-    └── agent_service.py
+    ├── llm_service.py      # LLM init + LCEL chain builder
+    ├── prompt_service.py   # ChatPromptTemplate definitions
+    ├── search_service.py   # DuckDuckGo web search
+    ├── agent_service.py    # LangChain tool-calling agent (create_agent)
+    ├── analysis_service.py # Perspective balance + follow-up questions
+    └── output_service.py   # CLI output formatting
 ```
 
 ---
 
 ## Installation
 
-Clone repository:
+**1. Clone the repository**
 
 ```bash
-git clone git@github.com:thitrunganhnguyen/research-prototype.git
+git clone <repo-url>
 cd research-prototype
 ```
 
-Create virtual environment:
+**2. Create and activate a virtual environment**
 
 ```bash
 python -m venv .venv
 ```
 
-Activate environment:
-
-Linux / Mac:
-
-```bash
-source .venv/bin/activate
-```
-
 Windows:
-
 ```bash
 .venv\Scripts\activate
 ```
 
-Install dependencies:
+Linux / Mac:
+```bash
+source .venv/bin/activate
+```
+
+**3. Install dependencies**
 
 ```bash
 pip install -r requirements.txt
 ```
 
----
+**4. Set up environment variables**
 
-## Environment Setup
+Copy the sample file and add your API key:
 
-Create environment file:
+Windows:
+```bash
+copy .env.sample .env
+```
 
+Linux / Mac:
 ```bash
 cp .env.sample .env
 ```
 
-Add your Gemini API Key:
+Edit `.env` and add your Google Gemini API key:
 
 ```env
-GOOGLE_API_KEY=YOUR_API_KEY
+GOOGLE_API_KEY=your_gemini_api_key_here
 ```
+
+Get a free key at: [Google AI Studio](https://aistudio.google.com/app/apikey)
 
 ---
 
-## Run Application
-
-Start Web UI:
+## Run
 
 ```bash
 streamlit run web_app.py
 ```
 
-Open browser:
-
-```text
-http://localhost:8501
-```
+Open your browser at `http://localhost:8501`.
 
 ---
 
 ## Example Questions
 
-Business:
-
 ```text
-What are the main advantages of SaaS ERP systems?
+What are the positions of EU parties on migration policy?
 ```
 
-Technology:
-
 ```text
-What are the latest AI trends in business applications?
+What are the main arguments for and against NATO expansion?
 ```
 
-Architecture:
-
 ```text
-What are the principles of modern cloud architecture?
+How do different political parties approach climate change legislation?
 ```
 
-Politics:
-
 ```text
-Analyze migration policy in Europe between 2015 and 2025.
+What is the political debate around universal basic income?
 ```
 
+```text
+Analyze the geopolitical implications of the US-China trade conflict.
+```
+
+---
+
+## Troubleshooting
+
+**`GOOGLE_API_KEY` error on startup**
+Make sure your `.env` file exists and contains a valid key. Run `cp .env.sample .env` if it is missing.
+
+**Search returns no results**
+DuckDuckGo may rate-limit requests. Wait a few seconds and try again, or rephrase the question.
+
+**Agent research takes a long time**
+The ReAct agent runs multiple search iterations autonomously. This is expected — it typically takes 30–60 seconds for complex questions.
+
+**`ModuleNotFoundError`**
+Make sure the virtual environment is activated and dependencies are installed: `pip install -r requirements.txt`.
