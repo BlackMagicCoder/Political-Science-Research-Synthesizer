@@ -23,20 +23,23 @@ After gathering enough information, write a structured research report with thes
 Always represent multiple political perspectives and avoid one-sided framing."""
 
 
-@tool
-def web_search(query: str) -> str:
-    """Search the web for current political information. Use specific, targeted queries to find diverse perspectives."""
-    results = search_web(query)
-    if not results:
-        return "No results found for this query."
-    formatted = ""
-    for i, r in enumerate(results, 1):
-        formatted += f"\n[{i}] {r['title']}\nURL: {r['url']}\n{r['snippet']}\n"
-    return formatted
-
-
-def run_agent_research(question: str) -> str:
+def run_agent_research(question: str) -> tuple[str, list]:
     llm = create_llm()
+    collected_sources = []
+
+    @tool
+    def web_search(query: str) -> str:
+        """Search the web for current political information. Use specific, targeted queries to find diverse perspectives."""
+        results = search_web(query)
+        if not results:
+            return "No results found for this query."
+        for r in results:
+            if not any(s["url"] == r["url"] for s in collected_sources):
+                collected_sources.append(r)
+        formatted = ""
+        for i, r in enumerate(results, 1):
+            formatted += f"\n[{i}] {r['title']}\nURL: {r['url']}\n{r['snippet']}\n"
+        return formatted
 
     agent = create_agent(llm, [web_search], system_prompt=_SYSTEM_PROMPT)
 
@@ -50,10 +53,11 @@ def run_agent_research(question: str) -> str:
 
     messages = result.get("messages", [])
     if not messages:
-        return "Agent returned no result."
+        return "Agent returned no result.", []
 
     last = messages[-1]
     content = getattr(last, "content", str(last))
     if isinstance(content, list):
-        return content[0].get("text", str(content))
-    return content
+        content = content[0].get("text", str(content))
+
+    return content, collected_sources

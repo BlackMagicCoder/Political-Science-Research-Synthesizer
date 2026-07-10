@@ -120,10 +120,11 @@ mode = st.radio(
 )
 
 question = st.text_area(
-    "",
+    "Research question",
     value=st.session_state.question,
     placeholder="Ask a political research question...",
-    height=110
+    height=110,
+    label_visibility="collapsed"
 )
 
 st.markdown("#### Try examples")
@@ -206,8 +207,14 @@ if start:
             try:
                 with st.status("Running agent research...", expanded=True) as status:
                     st.write("Agent planning search strategy...")
-                    result = run_agent_research(question)
+                    result, sources = run_agent_research(question)
                     st.session_state.result = result
+                    st.session_state.sources = sources
+
+                    st.write("Analyzing perspective balance...")
+                    st.session_state.balance = analyze_perspective_balance(
+                        question, sources, llm
+                    )
 
                     st.write("Generating follow-up questions...")
                     st.session_state.followup_questions = suggest_followup_questions(
@@ -256,20 +263,36 @@ if st.session_state.result:
                     st.caption(source.get("snippet"))
 
     else:
-        st.markdown("## Agent Research Report")
-        st.markdown(st.session_state.result)
+        left, right = st.columns([2.4, 1])
 
-        st.download_button(
-            "⬇ Download Agent Report",
-            st.session_state.result,
-            "polsci_agent_report.md",
-            mime="text/markdown",
-            type="primary"
-        )
+        with left:
+            st.markdown("## Agent Research Report")
 
-        if st.session_state.followup_questions:
-            st.markdown("#### Continue your research")
-            for fq in st.session_state.followup_questions:
-                if st.button(fq, use_container_width=True):
-                    st.session_state.question = fq
-                    st.rerun()
+            if st.session_state.balance:
+                st.info(f"🌐 **Perspective Balance:** {st.session_state.balance}")
+
+            st.markdown(st.session_state.result)
+
+            st.download_button(
+                "⬇ Download Agent Report",
+                st.session_state.result,
+                "polsci_agent_report.md",
+                mime="text/markdown",
+                type="primary"
+            )
+
+            if st.session_state.followup_questions:
+                st.markdown("#### Continue your research")
+                for fq in st.session_state.followup_questions:
+                    if st.button(fq, use_container_width=True):
+                        st.session_state.question = fq
+                        st.rerun()
+
+        with right:
+            if st.session_state.sources:
+                st.markdown("## Sources")
+                for index, source in enumerate(st.session_state.sources, start=1):
+                    with st.container(border=True):
+                        st.markdown(f"**{index}. {source.get('title')}**")
+                        st.link_button("Open", source.get("url"))
+                        st.caption(source.get("snippet"))
